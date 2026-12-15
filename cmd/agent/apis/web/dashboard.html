@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>数据上传监控面板 v11</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--green:#4ade80;--yellow:#facc15;--red:#f87171;--orange:#fb923c;--purple:#a78bfa;--cyan:#22d3ee}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+
+  /* 外层容器：限制最大宽度，居中 */
+  .container{max-width:1400px;margin:0 auto;padding:20px 24px}
+
+  /* Header */
+  .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px;position:relative;overflow:hidden}
+  .header h1{font-size:1.4rem;font-weight:700;white-space:nowrap}
+  .header-right{display:flex;align-items:center;gap:14px;font-size:.85rem;color:var(--muted);flex-wrap:wrap}
+  .live-clock{font-family:'Courier New',monospace;font-size:1.1rem;color:var(--accent);font-weight:700;letter-spacing:1px}
+  .status-dot{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px;vertical-align:middle}
+  .status-dot.ok{background:var(--green);animation:breathe 2s ease-in-out infinite}
+  .status-dot.err{background:var(--red)}
+  @keyframes breathe{0%,100%{opacity:1;box-shadow:0 0 4px var(--green)}50%{opacity:.4;box-shadow:0 0 12px var(--green)}}
+  .scan-line{position:absolute;top:0;left:-100%;width:100%;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);pointer-events:none}
+  .scan-line.active{animation:scanMove .8s ease-out forwards}
+  @keyframes scanMove{from{left:-100%}to{left:100%}}
+
+  @keyframes pulse-upload{0%,100%{opacity:1}50%{opacity:.5}}
+  .uploading-pulse{animation:pulse-upload 1.2s ease-in-out infinite;color:var(--accent);font-weight:700}
+  @keyframes stripe-flow{from{background-position:0 0}to{background-position:28px 0}}
+  .bar-segment.uploading{background-image:repeating-linear-gradient(135deg,transparent,transparent 6px,rgba(255,255,255,.18) 6px,rgba(255,255,255,.18) 14px);background-size:28px 100%;animation:stripe-flow .8s linear infinite}
+
+  /* Summary cards */
+  .summary{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:20px}
+  .stat-card{background:var(--card);border-radius:12px;padding:16px 12px;text-align:center;min-width:0}
+  .stat-card .label{font-size:.72rem;color:var(--muted);margin-bottom:4px;text-transform:uppercase;letter-spacing:.5px}
+  .stat-card .value{font-size:1.5rem;font-weight:700;line-height:1.2}
+  .stat-card .sub{font-size:.7rem;color:var(--muted);margin-top:3px}
+
+  /* Chart containers: 固定高度，防止 Chart.js 撑爆 */
+  .chart-box{background:var(--card);border-radius:12px;padding:18px;min-width:0;overflow:hidden}
+  .chart-box h3{font-size:.85rem;color:var(--muted);margin-bottom:12px;display:flex;align-items:center;gap:6px}
+  .chart-box h3 .speed-live{font-size:.78rem;color:var(--cyan);font-weight:700;margin-left:auto}
+  .chart-container{position:relative;width:100%}
+  .chart-container.h160{height:160px}
+  .chart-container.h180{height:180px}
+  .chart-container.h200{height:200px}
+  .chart-container.h220{height:220px}
+  .chart-container.doughnut{height:220px;max-width:320px;margin:0 auto}
+
+  /* Two-column layout */
+  .two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px}
+
+  /* User cards */
+  .user-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+  .user-card{background:var(--card);border-radius:12px;padding:16px;position:relative;overflow:hidden;min-width:0}
+  .user-card .name{font-size:1rem;font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .user-card .meta{font-size:.78rem;color:var(--muted);margin-bottom:10px;display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+  .user-card .meta span b{color:var(--text)}
+  .speed-badge{font-size:.72rem;padding:3px 9px;border-radius:6px;background:rgba(34,211,238,.12);color:var(--cyan);font-weight:600;white-space:nowrap}
+  .status-row{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+  .status-tag{font-size:.7rem;padding:3px 8px;border-radius:5px;background:rgba(255,255,255,.06);white-space:nowrap}
+  .bar-track{height:8px;border-radius:4px;background:rgba(255,255,255,.06);display:flex;overflow:hidden;margin-bottom:10px}
+  .bar-segment{height:100%;transition:width .8s ease;min-width:0}
+  .seg-uploading{background:var(--accent)}.seg-writing{background:var(--cyan)}.seg-ready{background:var(--green)}.seg-dup{background:var(--yellow)}.seg-done{background:var(--orange)}
+
+  .user-charts-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+  .mini-chart-wrap{height:90px;position:relative}
+  .mini-label{font-size:.65rem;color:var(--muted);margin-bottom:3px;display:flex;justify-content:space-between}
+  .updated-at{font-size:.62rem;color:var(--muted);margin-top:8px;text-align:right;opacity:.7}
+
+  /* 任务列表 */
+  .task-container{margin-top:8px;font-size:.72rem}
+  .task-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .task-toggle{cursor:pointer;color:var(--accent);padding:4px 0;user-select:none;font-weight:600;white-space:nowrap}
+  .task-toggle:hover{text-decoration:underline}
+  .task-search{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:6px;padding:3px 8px;color:var(--text);font-size:.7rem;flex:1;min-width:100px;outline:none}
+  .task-search:focus{border-color:var(--accent)}
+  .task-search::placeholder{color:var(--muted)}
+  .task-filters{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px}
+  .task-filter-btn{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:4px;padding:2px 8px;color:var(--muted);font-size:.65rem;cursor:pointer;transition:all .2s}
+  .task-filter-btn:hover{background:rgba(255,255,255,.12)}
+  .task-filter-btn.active{background:var(--accent);color:#0f172a;border-color:var(--accent);font-weight:600}
+  .task-list{max-height:400px;overflow-y:auto;margin-top:6px;border-top:1px solid rgba(255,255,255,.06)}
+  .task-item{padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04);transition:background .15s}
+  .task-item:hover{background:rgba(255,255,255,.03)}
+  .task-item.hidden{display:none}
+  .task-name{color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  .task-meta{color:var(--muted);font-size:.66rem;margin-top:2px;display:flex;gap:6px;flex-wrap:wrap}
+  .task-status-tag{padding:1px 5px;border-radius:3px;font-size:.6rem;font-weight:600}
+  .ts-上传中{background:rgba(56,189,248,.2);color:#38bdf8}
+  .ts-写入中{background:rgba(34,211,238,.2);color:#22d3ee}
+  .ts-可上传{background:rgba(74,222,128,.2);color:#4ade80}
+  .ts-已重复{background:rgba(250,204,21,.2);color:#facc15}
+  .ts-成功{background:rgba(251,146,60,.2);color:#fb923c}
+  .task-count-info{color:var(--muted);font-size:.65rem;margin-top:4px;font-style:italic}
+  .task-chart-wrap{height:50px;width:100%;margin-top:4px;position:relative}
+
+  .error-banner{background:#7f1d1d;color:#fecaca;padding:12px 18px;border-radius:8px;margin-bottom:16px;font-size:.85rem;display:none}
+  .footer{text-align:center;font-size:.7rem;color:var(--muted);margin-top:24px;padding-bottom:12px}
+
+  /* Responsive */
+  @media(max-width:1100px){
+    .summary{grid-template-columns:repeat(3,1fr)}
+  }
+  @media(max-width:768px){
+    .container{padding:12px 14px}
+    .summary{grid-template-columns:repeat(2,1fr)}
+    .two-col{grid-template-columns:1fr}
+    .user-cards{grid-template-columns:1fr}
+    .header h1{font-size:1.1rem}
+    .stat-card .value{font-size:1.2rem}
+  }
+  @media(max-width:480px){
+    .summary{grid-template-columns:repeat(2,1fr)}
+    .user-charts-row{grid-template-columns:1fr}
+    .mini-chart-wrap{height:70px}
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="header">
+  <h1>📡 数据上传监控</h1>
+  <div class="scan-line" id="scanLine"></div>
+  <div class="header-right">
+    <span class="live-clock" id="liveClock">--:--:--</span>
+    <span><span class="status-dot ok" id="statusDot"></span><span id="statusText">连接中…</span></span>
+    <span id="countdown">-s</span>
+  </div>
+</div>
+
+<div class="error-banner" id="errorBanner"></div>
+<div class="error-banner" id="changeBanner" style="display:none;background:rgba(34,211,238,.15);color:var(--cyan);border-color:var(--cyan)"></div>
+
+<!-- 汇总卡片 -->
+<div class="summary">
+  <div class="stat-card"><div class="label">在线用户</div><div class="value" id="sumUsers">-</div></div>
+  <div class="stat-card"><div class="label">总文件数</div><div class="value" id="sumFiles">-</div></div>
+  <div class="stat-card"><div class="label">总数据量</div><div class="value" id="sumSize">-</div></div>
+  <div class="stat-card"><div class="label">上传中</div><div class="value uploading-pulse" id="sumUploading">-</div></div>
+  <div class="stat-card"><div class="label">活跃槽位</div><div class="value" id="sumSpeed" style="color:var(--cyan)">-</div><div class="sub">上传中+写入中</div></div>
+  <div class="stat-card"><div class="label">最近刷新</div><div class="value" id="sumRefresh" style="font-size:.9rem">-</div><div class="sub" id="sinceChange" style="color:var(--yellow)">-</div></div>
+</div>
+
+<!-- 速度趋势 + 状态分布 -->
+<div class="two-col">
+  <div class="chart-box">
+    <h3>📊 全局活跃槽位趋势 <span class="speed-live" id="globalSpeedLive">-</span></h3>
+    <div class="chart-container h200"><canvas id="globalSpeedChart"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <h3>🔄 全局上传状态分布</h3>
+    <div class="chart-container doughnut"><canvas id="statusChart"></canvas></div>
+  </div>
+</div>
+
+<!-- 文件数柱状图 + 上传中趋势 -->
+<div class="two-col">
+  <div class="chart-box">
+    <h3>📊 各用户文件数</h3>
+    <div class="chart-container h220"><canvas id="filesChart"></canvas></div>
+  </div>
+  <div class="chart-box">
+    <h3>📈 各用户上传中 · 实时趋势</h3>
+    <div class="chart-container h220"><canvas id="globalTrendChart"></canvas></div>
+  </div>
+</div>
+
+<!-- 用户卡片 -->
+<div class="user-cards" id="userCards"></div>
+
+<div class="footer">每 5 秒自动刷新 · 展开任务列表可搜索/筛选 · 数据实时同步</div>
+
+</div><!-- /.container -->
+
+<script>
+const API='/api/v1/dashboard';
+const INTERVAL=15;
+const MAX_POINTS=60;
+const USER_COLORS=['#38bdf8','#4ade80','#facc15','#fb923c','#f87171','#a78bfa','#22d3ee'];
+const STATUS_KEYS=['上传中','写入中','可上传','已重复','成功'];
+const STATUS_COLORS={'上传中':'#38bdf8','写入中':'#22d3ee','可上传':'#4ade80','已重复':'#facc15','成功':'#fb923c'};
+
+let filesChart,statusChart,globalTrendChart,globalSpeedChart;
+let countdown=INTERVAL,tickCount=0;
+const historyMap={},slotHistoryMap={},userCharts={},userSlotCharts={};
+// v8: 变化检测 + 活跃槽位（不编造速度）
+let prevSnapshot=null,lastChangeTime=null,changeDetected=false;
+function detectChange(list){
+  const snap=JSON.stringify(list.map(u=>({n:u.userName,s:u.statusMap?.['成功']||0,p:u.statusMap?.['上传中']||0,r:u.statusMap?.['可上传']||0,w:u.statusMap?.['写入中']||0,f:u.allFilesNum})));
+  const changed=prevSnapshot!==null&&snap!==prevSnapshot;prevSnapshot=snap;
+  if(changed)lastChangeTime=Date.now();changeDetected=changed;return changed;
+}
+function fmtSinceChange(){
+  if(!lastChangeTime)return'从未变化';const sec=Math.floor((Date.now()-lastChangeTime)/1000);
+  if(sec<60)return sec+'秒前';if(sec<3600)return Math.floor(sec/60)+'分'+sec%60+'秒前';
+  return Math.floor(sec/3600)+'时'+Math.floor((sec%3600)/60)+'分前';
+}
+
+/* ---- 工具函数 ---- */
+function fmtSize(s){if(!s)return'-';const m=s.match(/([\d.]+)\s*(TB|GB|MB|KB)/i);if(!m)return s;return parseFloat(m[1]).toFixed(2)+' '+m[2].toUpperCase()}
+function fmtNum(n){return n==null?'-':n.toLocaleString()}
+function nowStr(){return new Date().toLocaleTimeString('zh-CN',{hour12:false})}
+function animateValue(el,newVal,dur=600){
+  const s=parseInt(el.dataset.cur||'0'),e=parseInt(newVal);
+  if(s===e){el.textContent=fmtNum(e);el.dataset.cur=e;return}
+  const r=e-s,st=performance.now();
+  function step(ts){const p=Math.min((ts-st)/dur,1),ease=1-Math.pow(1-p,3);el.textContent=fmtNum(Math.round(s+r*ease));if(p<1)requestAnimationFrame(step);else{el.textContent=fmtNum(e);el.dataset.cur=e}}
+  requestAnimationFrame(step);
+}
+function calcTotalSize(list){let tb=0;list.forEach(u=>{const m=(u.allSize||'').match(/([\d.]+)\s*(TB|GB|MB)/i);if(m){const v=parseFloat(m[1]);if(m[2].toUpperCase()==='TB')tb+=v;else if(m[2].toUpperCase()==='GB')tb+=v/1024;else tb+=v/1048576}});return tb.toFixed(2)+' TB'}
+function triggerScan(){const el=document.getElementById('scanLine');el.classList.remove('active');void el.offsetWidth;el.classList.add('active')}
+
+/* ---- Chart.js 全局配置 ---- */
+Chart.defaults.color='#94a3b8';
+Chart.defaults.borderColor='rgba(255,255,255,.06)';
+Chart.defaults.font.size=11;
+Chart.defaults.responsive=true;
+Chart.defaults.maintainAspectRatio=false;
+
+/* ---- 初始化图表 ---- */
+filesChart=new Chart(document.getElementById('filesChart'),{
+  type:'bar',
+  data:{labels:[],datasets:[{label:'文件数',data:[],backgroundColor:USER_COLORS,borderRadius:6}]},
+  options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{callback:v=>v>=1000?(v/1000).toFixed(1)+'k':v}}}}
+});
+
+statusChart=new Chart(document.getElementById('statusChart'),{
+  type:'doughnut',
+  data:{labels:STATUS_KEYS,datasets:[{data:[0,0,0,0,0],backgroundColor:STATUS_KEYS.map(k=>STATUS_COLORS[k]),borderWidth:0}]},
+  options:{cutout:'58%',plugins:{legend:{position:'bottom',labels:{padding:12,usePointStyle:true,pointStyleWidth:10,font:{size:10}}}}}
+});
+
+const trendOpts={
+  animation:{duration:400,easing:'easeOutCubic'},
+  interaction:{mode:'index',intersect:false},
+  plugins:{legend:{position:'top',labels:{usePointStyle:true,pointStyleWidth:8,padding:10,font:{size:10}}},tooltip:{callbacks:{title:items=>'采样 #'+items[0].label}}},
+  scales:{x:{ticks:{maxTicksLimit:8,font:{size:9}},grid:{display:false}},y:{beginAtZero:true,ticks:{stepSize:5,font:{size:9}},title:{display:true,text:'数量',font:{size:10}}}},
+  elements:{point:{radius:0,hoverRadius:4},line:{tension:.3,borderWidth:2}}
+};
+
+globalTrendChart=new Chart(document.getElementById('globalTrendChart'),{type:'line',data:{labels:[],datasets:[]},options:trendOpts});
+
+globalSpeedChart=new Chart(document.getElementById('globalSpeedChart'),{
+  type:'line',data:{labels:[],datasets:[]},
+  options:{
+    ...trendOpts,
+    plugins:{...trendOpts.plugins,tooltip:{callbacks:{title:items=>'采样 #'+items[0].label,label:item=>item.dataset.label+': '+item.formattedValue+' 槽'}}},
+    scales:{...trendOpts.scales,y:{...trendOpts.scales.y,title:{display:true,text:'活跃槽位',font:{size:10}}}}
+  }
+});
+
+/* ---- 渲染 ---- */
+// v10: 全量任务 + 精确筛选 + 任务级折线图
+const taskDataMap={}; // {userName: [task,...]}
+const taskHistoryMap={}; // {userName: {taskId: [successCount,...]}}
+const TASK_CHART_POINTS=30; // 每个任务保留最近30次采样
+const taskCharts={}; // {userName_taskId: Chart instance}
+function updateTaskList(uid,tasks){
+  taskDataMap[uid]=tasks;
+  if(!taskHistoryMap[uid])taskHistoryMap[uid]={};
+  // 记录每个任务的成功数历史
+  tasks.forEach(t=>{
+    const succ=(t.statusMap||{})['成功']||0;
+    if(!taskHistoryMap[uid][t.taskId])taskHistoryMap[uid][t.taskId]=[];
+    taskHistoryMap[uid][t.taskId].push(succ);
+    if(taskHistoryMap[uid][t.taskId].length>TASK_CHART_POINTS)taskHistoryMap[uid][t.taskId].shift();
+  });
+  const tl=document.getElementById('tl-'+uid);
+  if(!tl)return;
+  // 全量渲染所有任务（含迷你折线图容器）
+  tl.innerHTML=tasks.map(t=>{
+    const tsm=t.statusMap||{};
+    const tags=Object.keys(tsm).length>0?Object.entries(tsm).map(([k,v])=>'<span class="task-status-tag ts-'+k+'">'+k+':'+v+'</span>').join(''):'<span class="task-status-tag" style="background:rgba(255,255,255,.08);color:var(--muted)">无状态</span>';
+    const statusKeys=Object.keys(tsm).length>0?Object.keys(tsm).join(','):'__empty__';
+    const chartId='tc-'+uid+'-'+t.taskId;
+    const hist=taskHistoryMap[uid][t.taskId]||[];
+    const hasTrend=hist.length>=2&&hist.some((v,i)=>i>0&&v!==hist[i-1]);
+    const chartHtml=hasTrend?'<div class="task-chart-wrap"><canvas id="'+chartId+'"></canvas></div>':'';
+    return '<div class="task-item" data-status="'+statusKeys+'" data-name="'+(t.taskName||'').toLowerCase()+'" data-id="'+t.taskId+'"><div class="task-name">#'+t.taskId+' '+(t.taskName||'')+'</div><div class="task-meta"><span>'+t.totalLocalFiles+'文件 · '+t.totalLocalSize+'</span>'+tags+'</div>'+chartHtml+'</div>';
+  }).join('');
+  // 渲染有变化趋势的任务折线图
+  tasks.forEach(t=>{
+    const chartId='tc-'+uid+'-'+t.taskId;
+    const canvas=document.getElementById(chartId);
+    if(!canvas)return;
+    const hist=taskHistoryMap[uid][t.taskId]||[];
+    const key=uid+'_'+t.taskId;
+    if(taskCharts[key]){taskCharts[key].data.datasets[0].data=[...hist];taskCharts[key].update('none');return;}
+    taskCharts[key]=new Chart(canvas,{
+      type:'line',
+      data:{labels:hist.map((_,i)=>String(i)),datasets:[{data:[...hist],borderColor:'#4ade80',backgroundColor:'#4ade8022',fill:true,tension:.3,borderWidth:1.5,pointRadius:0,pointHoverRadius:2}]},
+      options:{animation:{duration:300},plugins:{legend:{display:false},tooltip:{callbacks:{label:i=>'成功: '+i.formattedValue}}},scales:{x:{display:false},y:{display:true,beginAtZero:true,ticks:{font:{size:8},maxTicksLimit:3},grid:{color:'rgba(255,255,255,.04)'}}},maintainAspectRatio:false}
+    });
+  });
+  // 清理已不存在的任务图表
+  const currentIds=new Set(tasks.map(t=>uid+'_'+t.taskId));
+  Object.keys(taskCharts).forEach(k=>{if(k.startsWith(uid+'_')&&!currentIds.has(k)){taskCharts[k].destroy();delete taskCharts[k]}});
+  // 更新 toggle 文案 + 统计摘要
+  const toggle=document.getElementById('tt-'+uid);
+  if(toggle&&toggle.textContent.includes('▴'))toggle.textContent='📋 '+tasks.length+' 个任务 ▴';
+  else if(toggle)toggle.textContent='📋 '+tasks.length+' 个任务 ▾';
+  // 更新统计摘要
+  const sc={};let emptyCt=0;
+  tasks.forEach(t=>{const tsm=t.statusMap||{};if(Object.keys(tsm).length===0){emptyCt++;return}Object.keys(tsm).forEach(k=>{sc[k]=(sc[k]||0)+1})});
+  const parts=Object.entries(sc).map(([k,v])=>k+':'+v);
+  if(emptyCt>0)parts.push('无状态:'+emptyCt);
+  const sumEl=document.getElementById('tsum-'+uid);
+  if(sumEl)sumEl.textContent='共 '+tasks.length+' 个任务 · '+parts.join(' · ');
+  filterTasks(uid);
+}
+function filterTasks(uid){
+  const search=(document.getElementById('ts-'+uid)?.value||'').toLowerCase();
+  const activeFilter=document.querySelector('#tf-'+uid+' .task-filter-btn.active')?.dataset.filter||'all';
+  const items=document.querySelectorAll('#tl-'+uid+' .task-item');
+  let visible=0;
+  items.forEach(item=>{
+    const name=item.dataset.name||'';
+    const id=item.dataset.id||'';
+    const status=item.dataset.status||'';
+    const matchSearch=!search||name.includes(search)||id.includes(search);
+    const statusArr=status.split(',');
+    const matchFilter=activeFilter==='all'||(activeFilter==='__empty__'&&status==='__empty__')||(status!=='__empty__'&&statusArr.indexOf(activeFilter)>=0);
+    const show=matchSearch&&matchFilter;
+    item.classList.toggle('hidden',!show);
+    if(show)visible++;
+  });
+  const info=document.getElementById('ti-'+uid);
+  if(info){
+    const total=(taskDataMap[uid]||[]).length;
+    if(visible===total)info.textContent='共 '+total+' 个任务';
+    else info.textContent='显示 '+visible+' / '+total+' 个任务';
+  }
+}
+
+function render(data){
+  const list=data.userInfoList||[];
+  const now=Date.now();
+  tickCount++;
+  const timeLabel=nowStr();
+
+  // v8: 变化检测 + 活跃槽位
+  detectChange(list);
+  const slotMap={},activeMap={};
+  let totalSlots=0,anyActive=false;
+  list.forEach(u=>{
+    const sm=u.statusMap||{};
+    const pending=sm['上传中']||0,writing=sm['写入中']||0,slots=pending+writing;
+    totalSlots+=slots;
+    slotMap[u.userName]=slots;activeMap[u.userName]=slots>0;
+    if(slots>0)anyActive=true;
+  });
+
+  // 更新历史
+  list.forEach(u=>{
+    const up=u.statusMap?.['上传中']||0;
+    if(!historyMap[u.userName])historyMap[u.userName]=[];
+    historyMap[u.userName].push(up);
+    if(historyMap[u.userName].length>MAX_POINTS)historyMap[u.userName].shift();
+    if(!slotHistoryMap[u.userName])slotHistoryMap[u.userName]=[];
+    slotHistoryMap[u.userName].push(slotMap[u.userName]||0);
+    if(slotHistoryMap[u.userName].length>MAX_POINTS)slotHistoryMap[u.userName].shift();
+  });
+  const currentNames=new Set(list.map(u=>u.userName));
+  Object.keys(historyMap).forEach(k=>{if(!currentNames.has(k)){delete historyMap[k];delete slotHistoryMap[k]}});
+
+  // 全局图表 labels
+  globalTrendChart.data.labels.push(timeLabel);
+  if(globalTrendChart.data.labels.length>MAX_POINTS)globalTrendChart.data.labels.shift();
+  globalSpeedChart.data.labels.push(timeLabel);
+  if(globalSpeedChart.data.labels.length>MAX_POINTS)globalSpeedChart.data.labels.shift();
+
+  const activeUsers=list.map(u=>u.userName);
+  globalTrendChart.data.datasets=activeUsers.map((name,i)=>({
+    label:name,data:historyMap[name]||[],
+    borderColor:USER_COLORS[i%USER_COLORS.length],backgroundColor:USER_COLORS[i%USER_COLORS.length]+'22',fill:false
+  }));
+  globalTrendChart.update('none');
+
+  globalSpeedChart.data.datasets=activeUsers.map((name,i)=>({
+    label:name,data:slotHistoryMap[name]||[],
+    borderColor:USER_COLORS[i%USER_COLORS.length],backgroundColor:USER_COLORS[i%USER_COLORS.length]+'18',fill:true
+  }));
+  globalSpeedChart.update('none');
+  const gSpeedEl=document.getElementById('globalSpeedLive');
+  if(anyActive){gSpeedEl.textContent=totalSlots+' 个活跃槽位';gSpeedEl.style.color='var(--cyan)'}
+  else{gSpeedEl.textContent='⏸ 空闲';gSpeedEl.style.color='var(--muted)'}
+  // 变化提示
+  const changeBanner=document.getElementById('changeBanner');
+  if(changeDetected&&changeBanner){changeBanner.textContent='📡 数据已更新 · '+timeLabel;changeBanner.style.display='block';setTimeout(()=>{changeBanner.style.display='none'},3000)}
+
+  // 汇总
+  let totalFiles=0,totalUploading=0;
+  const globalStatus={};STATUS_KEYS.forEach(k=>globalStatus[k]=0);
+  const names=[],fileCounts=[];
+  list.forEach(u=>{
+    totalFiles+=u.allFilesNum||0;
+    const sm=u.statusMap||{};
+    STATUS_KEYS.forEach(k=>{globalStatus[k]+=(sm[k]||0)});
+    totalUploading+=(sm['上传中']||0)+(sm['写入中']||0);
+    names.push(u.userName);fileCounts.push(u.allFilesNum||0);
+  });
+
+  animateValue(document.getElementById('sumUsers'),list.length);
+  animateValue(document.getElementById('sumFiles'),totalFiles);
+  document.getElementById('sumSize').textContent=calcTotalSize(list);
+  const upEl=document.getElementById('sumUploading');
+  animateValue(upEl,totalUploading);
+  upEl.classList.toggle('uploading-pulse',totalUploading>0);
+  const sumSpdEl=document.getElementById('sumSpeed');
+  if(anyActive){sumSpdEl.textContent=totalSlots+' 槽';sumSpdEl.style.color='var(--cyan)'}
+  else{sumSpdEl.textContent='0';sumSpdEl.style.color='var(--muted)'}
+  document.getElementById('sumRefresh').textContent=timeLabel;
+  const sinceEl=document.getElementById('sinceChange');if(sinceEl)sinceEl.textContent=fmtSinceChange();
+
+  filesChart.data.labels=names;filesChart.data.datasets[0].data=fileCounts;filesChart.update('none');
+  statusChart.data.datasets[0].data=STATUS_KEYS.map(k=>globalStatus[k]||0);statusChart.update('none');
+
+  // 用户卡片
+  const container=document.getElementById('userCards');
+  const existingIds=new Set();
+  list.forEach((u,idx)=>{
+    existingIds.add(u.userName);
+    const sm=u.statusMap||{};
+    const allKeys=Object.keys(sm);
+    const total=allKeys.reduce((s,k)=>s+(sm[k]||0),0)||1;
+    const isUp=(sm['上传中']||0)>0||(sm['写入中']||0)>0;
+    const color=USER_COLORS[idx%USER_COLORS.length];
+    const slots=slotMap[u.userName]||0;
+    const isActive=activeMap[u.userName];
+
+    // v9: 全量任务列表 + 搜索 + 筛选 + 动态更新
+    const tasks=u.taskList||[];
+    const uid=u.userName;
+
+    let card=document.getElementById('ucard-'+uid);
+    if(!card){
+      card=document.createElement('div');card.className='user-card';card.id='ucard-'+uid;
+      card.innerHTML=`
+        <div class="name"><span class="uname"></span><span class="up-badge"></span></div>
+        <div class="meta"><span>任务 <b class="m-task"></b></span><span>文件 <b class="m-files"></b></span><span>容量 <b class="m-size"></b></span><span class="speed-badge m-slots"></span></div>
+        <div class="status-row" id="sr-${uid}"></div>
+        <div class="bar-track" id="bt-${uid}"></div>
+        <div class="user-charts-row">
+          <div><div class="mini-label"><span>📈 上传中</span><span class="trend-val"></span></div><div class="mini-chart-wrap"><canvas id="uct-${uid}"></canvas></div></div>
+          <div><div class="mini-label"><span>📊 槽位</span><span class="slot-val"></span></div><div class="mini-chart-wrap"><canvas id="usc-${uid}"></canvas></div></div>
+        </div>
+        <div class="task-container" id="tc-${uid}">
+          <div class="task-header">
+            <span class="task-toggle" id="tt-${uid}">📋 ${tasks.length} 个任务 ▾</span>
+            <input class="task-search" id="ts-${uid}" placeholder="搜索任务名/ID…" style="display:none">
+          </div>
+          <div class="task-filters" id="tf-${uid}" style="display:none">
+            <span class="task-filter-btn active" data-filter="all">全部</span>
+            <span class="task-filter-btn" data-filter="上传中">上传中</span>
+            <span class="task-filter-btn" data-filter="写入中">写入中</span>
+            <span class="task-filter-btn" data-filter="可上传">可上传</span>
+            <span class="task-filter-btn" data-filter="已重复">已重复</span>
+            <span class="task-filter-btn" data-filter="成功">成功</span>
+            <span class="task-filter-btn" data-filter="__empty__">无状态</span>
+          </div>
+          <div class="task-summary" id="tsum-${uid}" style="font-size:.65rem;color:var(--muted);margin-top:4px"></div>
+          <div class="task-list" id="tl-${uid}"></div>
+          <div class="task-count-info" id="ti-${uid}"></div>
+        </div>
+        <div class="updated-at"></div>`;
+      container.appendChild(card);
+
+      // 绑定折叠/展开
+      const toggle=card.querySelector('#tt-'+uid);
+      const searchInput=card.querySelector('#ts-'+uid);
+      const filters=card.querySelector('#tf-'+uid);
+      const taskListEl=card.querySelector('#tl-'+uid);
+      const countInfo=card.querySelector('#ti-'+uid);
+      // 任务统计摘要
+      const updateSummary=()=>{
+        const allTasks=taskDataMap[uid]||[];
+        const sc={};let emptyCt=0;
+        allTasks.forEach(t=>{const tsm=t.statusMap||{};if(Object.keys(tsm).length===0){emptyCt++;return}Object.keys(tsm).forEach(k=>{sc[k]=(sc[k]||0)+1})});
+        const parts=Object.entries(sc).map(([k,v])=>k+':'+v);
+        if(emptyCt>0)parts.push('无状态:'+emptyCt);
+        const sumEl=document.getElementById('tsum-'+uid);
+        if(sumEl)sumEl.textContent='共 '+allTasks.length+' 个任务 · '+parts.join(' · ');
+      };
+      updateSummary();
+      toggle.addEventListener('click',()=>{
+        const isOpen=taskListEl.style.display!=='none';
+        taskListEl.style.display=isOpen?'none':'';
+        searchInput.style.display=isOpen?'none':'';
+        filters.style.display=isOpen?'none':'flex';
+        countInfo.style.display=isOpen?'none':'';
+        const sumEl=document.getElementById('tsum-'+uid);
+        if(sumEl)sumEl.style.display=isOpen?'none':'';
+        toggle.textContent=isOpen?'📋 '+(taskDataMap[uid]||[]).length+' 个任务 ▾':'📋 '+(taskDataMap[uid]||[]).length+' 个任务 ▴';
+      });
+      // 搜索
+      searchInput.addEventListener('input',()=>filterTasks(uid));
+      // 筛选按钮
+      filters.querySelectorAll('.task-filter-btn').forEach(btn=>{
+        btn.addEventListener('click',()=>{
+          filters.querySelectorAll('.task-filter-btn').forEach(b=>b.classList.remove('active'));
+          btn.classList.add('active');
+          filterTasks(uid);
+        });
+      });
+    }
+
+    // 动态更新任务列表内容（每次 fetch 都刷新）
+    updateTaskList(uid,tasks);
+
+    card.querySelector('.uname').textContent=u.userName;
+    card.querySelector('.up-badge').innerHTML=isUp?'<span class="uploading-pulse" style="font-size:.72rem">● 传输中</span>':'';
+    card.querySelector('.m-task').textContent=fmtNum(u.taskNum);
+    card.querySelector('.m-files').textContent=fmtNum(u.allFilesNum);
+    card.querySelector('.m-size').textContent=fmtSize(u.allSize);
+    card.querySelector('.m-slots').textContent=isActive?slots+' 槽活跃':'⏸ 空闲';
+
+    const sr=card.querySelector('#sr-'+u.userName);
+    sr.innerHTML=Object.entries(sm).map(([k,v])=>`<span class="status-tag ${(k==='上传中'||k==='写入中')&&v>0?'uploading-pulse':''}">${k}: <b>${fmtNum(v)}</b></span>`).join('');
+
+    const bt=card.querySelector('#bt-'+u.userName);
+    bt.innerHTML=STATUS_KEYS.map(k=>{
+      const cls=k==='上传中'?'seg-uploading':k==='写入中'?'seg-writing':k==='可上传'?'seg-ready':k==='已重复'?'seg-dup':'seg-done';
+      const anim=(k==='上传中'||k==='写入中')&&(sm[k]||0)>0?'uploading':'';
+      return `<div class="bar-segment ${cls} ${anim}" style="width:${((sm[k]||0)/total*100).toFixed(1)}%"></div>`;
+    }).join('');
+
+    card.querySelector('.trend-val').textContent=(sm['上传中']||0)+(sm['写入中']||0)+' 个';
+    card.querySelector('.slot-val').textContent=slots;
+
+    // 上传中折线图
+    const hist=historyMap[u.userName]||[];
+    if(!userCharts[u.userName]){
+      userCharts[u.userName]=new Chart(document.getElementById('uct-'+u.userName),{
+        type:'line',data:{labels:[],datasets:[{data:[],borderColor:color,backgroundColor:color+'22',fill:true,tension:.3,borderWidth:2,pointRadius:0,pointHoverRadius:3}]},
+        options:{animation:{duration:400},plugins:{legend:{display:false},tooltip:{callbacks:{label:i=>'上传中: '+i.formattedValue}}},scales:{x:{display:false},y:{display:true,beginAtZero:true,ticks:{stepSize:5,font:{size:9}},grid:{color:'rgba(255,255,255,.04)'}}}}
+      });
+    }
+    const uc=userCharts[u.userName];uc.data.labels=hist.map((_,i)=>String(i));uc.data.datasets[0].data=[...hist];uc.data.datasets[0].borderColor=color;uc.data.datasets[0].backgroundColor=color+'22';uc.update('none');
+
+    // 槽位趋势图
+    const sHist=slotHistoryMap[u.userName]||[];
+    if(!userSlotCharts[u.userName]){
+      userSlotCharts[u.userName]=new Chart(document.getElementById('usc-'+u.userName),{
+        type:'line',data:{labels:[],datasets:[{data:[],borderColor:'#22d3ee',backgroundColor:'#22d3ee22',fill:true,tension:.3,borderWidth:2,pointRadius:0,pointHoverRadius:3}]},
+        options:{animation:{duration:400},plugins:{legend:{display:false},tooltip:{callbacks:{label:i=>i.formattedValue+' 槽'}}},scales:{x:{display:false},y:{display:true,beginAtZero:true,ticks:{font:{size:9}},grid:{color:'rgba(255,255,255,.04)'}}}}
+      });
+    }
+    const sc=userSlotCharts[u.userName];sc.data.labels=sHist.map((_,i)=>String(i));sc.data.datasets[0].data=[...sHist];sc.update('none');
+
+    card.querySelector('.updated-at').textContent='更新于 '+timeLabel;
+  });
+
+  // 清理下线用户
+  Object.keys(userCharts).forEach(k=>{
+    if(!existingIds.has(k)){
+      userCharts[k].destroy();delete userCharts[k];
+      if(userSlotCharts[k]){userSlotCharts[k].destroy();delete userSlotCharts[k]}
+      delete historyMap[k];delete slotHistoryMap[k];
+      const el=document.getElementById('ucard-'+k);if(el)el.remove();
+    }
+  });
+
+  triggerScan();
+}
+
+/* ---- 轮询 ---- */
+async function fetchData(){
+  try{
+    const r=await fetch(API);if(!r.ok)throw new Error(r.status);
+    const j=await r.json();if(j.code!==0)throw new Error(j.message);
+    render(j.data);
+    document.getElementById('statusDot').className='status-dot ok';
+    document.getElementById('statusText').textContent='已连接';
+    document.getElementById('errorBanner').style.display='none';
+  }catch(e){
+    document.getElementById('statusDot').className='status-dot err';
+    document.getElementById('statusText').textContent='断开';
+    const b=document.getElementById('errorBanner');b.textContent='⚠️ 请求失败: '+e.message+' ('+nowStr()+')';b.style.display='block';
+  }
+  countdown=INTERVAL;
+}
+
+setInterval(()=>{
+  document.getElementById('liveClock').textContent=nowStr();
+  const sinceEl=document.getElementById('sinceChange');if(sinceEl)sinceEl.textContent=fmtSinceChange();
+  countdown--;
+  if(countdown<=0)fetchData();
+  document.getElementById('countdown').textContent=Math.max(countdown,0)+'s 后刷新';
+},1000);
+
+fetchData();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+bin/*
+bin_ali/*
+datas/*
+logs/*
+user.ini
+docs/arg
+cmd/agent/data/*
+cmd/capture/data/*
