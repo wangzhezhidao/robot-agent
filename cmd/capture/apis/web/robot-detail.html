@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>机器人详情</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+  <header>Robot Service</header>
+  <main class="container">
+    <div class="toolbar">
+      <div class="toolbar-title">
+        <h2 id="detailTitle">机器人详情</h2>
+        <button id="infoButton" class="btn-info" type="button" title="机器人信息" aria-label="机器人信息">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"></circle>
+            <circle cx="12" cy="7.5" r="1.4" fill="currentColor"></circle>
+            <rect x="10.7" y="10.5" width="2.6" height="7" rx="1.3" fill="currentColor"></rect>
+          </svg>
+        </button>
+      </div>
+      <div class="toolbar-actions">
+        <div class="status"><span class="status-dot"></span><span id="detailStatus">连接中...</span></div>
+        <button id="recordButton" class="btn-record" type="button" disabled>
+          <span class="record-dot" aria-hidden="true"></span>
+          <span id="recordLabel">开始</span>
+        </button>
+      </div>
+    </div>
+    <div class="detail-layout">
+      <section class="detail-card panel-control">
+        <h3>操控</h3>
+        <div class="panel-placeholder">（预留：操控按钮）</div>
+      </section>
+      <section class="detail-card panel-camera">
+        <h3>实时摄像头</h3>
+        <img id="cameraView" class="camera-view" alt="机器人摄像头">
+      </section>
+      <section class="detail-card panel-episodes">
+        <h3>Episodes</h3>
+        <div id="episodeList" class="episode-list">
+          <div class="loading">加载中...</div>
+        </div>
+      </section>
+      <section class="detail-card panel-observation">
+        <h3>节点与观测状态</h3>
+        <pre id="observationJson" class="json-view">暂无观测数据</pre>
+      </section>
+    </div>
+  </main>
+
+  <div id="infoModal" class="modal" hidden>
+    <div class="modal-backdrop" data-close="true"></div>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle">
+      <div class="modal-header">
+        <h3 id="infoModalTitle">机器人信息</h3>
+        <button id="infoModalClose" class="modal-close" type="button" aria-label="关闭">&times;</button>
+      </div>
+      <div id="robotFields" class="modal-body detail-grid">
+        <div class="loading">加载中...</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/web/robot-detail.js"></script>
+</body>
+</html>

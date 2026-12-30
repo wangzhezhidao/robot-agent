@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>机器人列表</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+  <header>Robot Service</header>
+
+  <main class="container">
+    <div class="toolbar">
+      <h2 id="robotCount">机器人列表</h2>
+      <div class="toolbar-actions">
+        <div class="status"><span class="status-dot"></span><span id="refreshStatus">连接中...</span></div>
+        <button id="refreshButton" class="btn-refresh" type="button">刷新</button>
+      </div>
+    </div>
+    <div id="robotList" class="robot-list">
+      <div class="loading">正在加载机器人...</div>
+    </div>
+  </main>
+
+  <script src="/web/robots.js"></script>
+</body>
+</html>
